@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>مولد بيانات الرتبة</title>
+  <style>
+    :root{--bg:#f5f7fb;--card:#ffffff;--accent:#0f62fe;--muted:#6b7280}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial; background:var(--bg); color:#0b1220; padding:24px}
+    .wrap{max-width:760px;margin:20px auto;padding:20px;background:var(--card);border-radius:12px;box-shadow:0 6px 24px rgba(12,20,30,0.06)}
+    h1{margin:0 0 8px;font-size:20px}
+    p.lead{margin:0 0 18px;color:var(--muted)}
+    label{display:block;font-weight:600;margin-top:12px}
+    input[type=text], textarea, select{width:100%;padding:10px;border:1px solid #e6e9ef;border-radius:8px;margin-top:6px;font-size:15px;box-sizing:border-box;background:transparent}
+    textarea{min-height:110px;resize:vertical}
+    .row{display:flex;gap:12px;margin-top:12px}
+    .col{flex:1}
+    button{background:var(--accent);color:white;border:none;padding:10px 14px;border-radius:8px;font-weight:700;cursor:pointer}
+    button.ghost{background:transparent;color:var(--accent);border:1px solid #dbe7ff}
+    .output{background:#f3f6fb;border:1px dashed #e1e7fb;padding:12px;border-radius:8px;margin-top:14px;white-space:pre-wrap;font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", monospace}
+    .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+    .small{font-size:13px;color:var(--muted)}
+    .hint{font-size:13px;color:var(--muted);margin-top:8px}
+    @media (max-width:640px){ .row{flex-direction:column} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>مولد بيانات الرتبة</h1>
+    <p class="lead">أدخل اسم الرتبة، الكود والتوجيه — تقدر تولّد سطر جاهز أو تولّد لكل الوحدات دفعة واحدة.</p>
+
+    <label>اسم الرتبة</label>
+    <input id="rankName" type="text" placeholder="مثلاً: رقيب أول" />
+
+    <div class="row">
+      <div class="col">
+        <label>الكود</label>
+        <input id="rankCode" type="text" placeholder="مثلاً: 1436" />
+      </div>
+      <div class="col">
+        <label>نوع الإخراج</label>
+        <select id="format">
+          <option value="simple">نص بسيط (سطر واحد)</option>
+          <option value="gta">صيغة أوامر (مثال: changeName)</option>
+          <option value="custom">قالب مخصص</option>
+        </select>
+      </div>
+    </div>
+
+    <label>التوجيه الميداني</label>
+    <input id="directive" type="text" placeholder="مثلاً: التمركز عند النقطة A" />
+
+    <label style="margin-top:14px">قائمة الوحدات (سطر لكل وحدة — اختياري للتوليد بالجملة)</label>
+    <textarea id="units" placeholder="اكتب أسماء الوحدات كل سطر:&#10;Unit_01&#10;Unit_02"></textarea>
+
+    <div id="customRow" style="display:none">
+      <label>قالب مخصص (استخدم {unit} {name} {code} {directive})</label>
+      <input id="customTemplate" type="text" placeholder="{unit} | {name} | كود:{code} | توجيه:{directive}" />
+    </div>
+
+    <div class="actions">
+      <button id="genBtn">توليد</button>
+      <button id="genAllBtn" class="ghost">توليد لكل الوحدات</button>
+      <button id="downloadBtn" class="ghost">تحميل TXT</button>
+      <button id="clearBtn" class="ghost">مسح</button>
+    </div>
+
+    <div class="hint">ملاحظة: لتوليد بالجملة أدخل أسماء الوحدات في مربع "قائمة الوحدات" — وإلا سيولد سطر واحد فقط.</div>
+
+    <div class="output" id="result" style="display:none"></div>
+
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button id="copyBtn" style="display:none">📋 نسخ الناتج</button>
+      <button id="copyLineBtn" style="display:none" class="ghost">📋 نسخ سطر المعاينة</button>
+      <div style="flex:1"></div>
+      <div class="small">نسخة تعمل بدون إنترنت — احفظ الملف وافتحه مباشرة.</div>
+    </div>
+  </div>
+
+<script>
+  const rankName = document.getElementById('rankName');
+  const rankCode = document.getElementById('rankCode');
+  const directive = document.getElementById('directive');
+  const units = document.getElementById('units');
+  const genBtn = document.getElementById('genBtn');
+  const genAllBtn = document.getElementById('genAllBtn');
+  const result = document.getElementById('result');
+  const copyBtn = document.getElementById('copyBtn');
+  const copyLineBtn = document.getElementById('copyLineBtn');
+  const format = document.getElementById('format');
+  const customRow = document.getElementById('customRow');
+  const customTemplate = document.getElementById('customTemplate');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const clearBtn = document.getElementById('clearBtn');
+
+  format.addEventListener('change', () => {
+    customRow.style.display = format.value === 'custom' ? 'block' : 'none';
+  });
+
+  function buildLine(unit) {
+    const name = rankName.value.trim() || '<الاسم>';
+    const code = rankCode.value.trim() || '<الكود>';
+    const dir = directive.value.trim() || '<التوجيه>';
+    const u = unit || '';
+
+    if (format.value === 'simple') {
+      if (u) return `${u} | ${name} | كود:${code} | توجيه:${dir}`;
+      return `الاسم: ${name}\nالكود: ${code}\nالتوجيه الميداني: ${dir}`;
+    }
+    if (format.value === 'gta') {
+      if (u) return `changeName("${u}", "${name} | كود:${code} | توجيه:${dir}");`;
+      return `changeGroupName("${name}", "كود:${code}", "توجيه:${dir}");`;
+    }
+    // custom
+    let tpl = customTemplate.value || '{unit} | {name} | كود:{code} | توجيه:{directive}';
+    return tpl.replace(/{unit}/g, u).replace(/{name}/g, name).replace(/{code}/g, code).replace(/{directive}/g, dir);
+  }
+
+  function showResult(text) {
+    result.style.display = 'block';
+    result.textContent = text;
+    copyBtn.style.display = 'inline-block';
+    copyLineBtn.style.display = 'inline-block';
+  }
+
+  genBtn.addEventListener('click', () => {
+    const unitsText = units.value.trim();
+    if (!unitsText) {
+      // single
+      const text = buildLine('');
+      showResult(text);
+    } else {
+      // if units present, take the first as preview
+      const first = unitsText.split(/[\r\n]+/).map(s => s.trim()).filter(Boolean)[0] || '';
+      const preview = buildLine(first);
+      showResult(preview);
+    }
+  });
+
+  genAllBtn.addEventListener('click', () => {
+    const unitsText = units.value.trim();
+    if (!unitsText) {
+      // generate single only
+      const text = buildLine('');
+      showResult(text);
+      return;
+    }
+    const lines = unitsText.split(/[\r\n]+/).map(s => s.trim()).filter(Boolean).map(u => buildLine(u));
+    showResult(lines.join('\\n'));
+  });
+
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(result.textContent);
+      alert('✔ تم نسخ الناتج!');
+    } catch (e) {
+      alert('فشل النسخ — انسخ يدوياً من الصندوق أدناه.');
+    }
+  });
+
+  copyLineBtn.addEventListener('click', async () => {
+    // copy only first line or preview
+    try {
+      const txt = result.textContent.split('\\n').slice(0, format.value === 'simple' ? (result.textContent.includes('\\n') ? 3 : 1) : 1).join('\\n');
+      await navigator.clipboard.writeText(txt);
+      alert('✔ تم نسخ سطر المعاينة!');
+    } catch (e) {
+      alert('فشل النسخ.');
+    }
+  });
+
+  downloadBtn.addEventListener('click', () => {
+    let txt = result.style.display === 'block' ? result.textContent : buildLine('');
+    const blob = new Blob([txt], {type: 'text/plain;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'rank_output.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  clearBtn.addEventListener('click', () => {
+    rankName.value = '';
+    rankCode.value = '';
+    directive.value = '';
+    units.value = '';
+    result.style.display = 'none';
+    copyBtn.style.display = 'none';
+    copyLineBtn.style.display = 'none';
+  });
+
+  // keyboard shortcut: Ctrl+Enter => generate
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      genAllBtn.click();
+    }
+  });
+</script>
+</body>
+</html>
